@@ -3,6 +3,7 @@ import logging
 import os
 import calendar
 import io
+import re
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -23,6 +24,24 @@ TZ = ZoneInfo("Asia/Tbilisi")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 # Telegram Bot API URLs include the bot token, so suppress HTTP request logs.
 logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+class TelegramTokenRedactionFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        redacted = re.sub(
+            r"(https?://api\.telegram\.org/bot)\d+:[A-Za-z0-9_-]+",
+            r"\1<TOKEN>",
+            message,
+        )
+        if redacted != message:
+            record.msg = redacted
+            record.args = ()
+        return True
+
+
+for handler in logging.getLogger().handlers:
+    handler.addFilter(TelegramTokenRedactionFilter())
 log = logging.getLogger(__name__)
 
 
@@ -116,7 +135,7 @@ def make_image(for_date):
         except OSError:
             continue
     if font is None:
-        raise RuntimeError("No compatible TrueType font found")
+        font = ImageFont.load_default(size=30)
     label = f"{for_date.day} {for_date.strftime('%B')}, 12:00"
     draw.text((30, 562), label, font=font, fill=(31, 100, 203))
     output = io.BytesIO()
