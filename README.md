@@ -9,7 +9,7 @@ This bot keeps the supplied screenshot as a template, replaces only the blue dat
 3. Run `python -m pip install -r requirements.txt`.
 4. Copy `.env.example` to `.env` and put the BotFather token in `TELEGRAM_BOT_TOKEN`.
 5. Run `python -m dotenv run -- python main.py`.
-6. Start a chat with your bot and send `/start`. The first chat to do this becomes the recipient. `/send` sends a test image immediately.
+6. Start a chat with your bot and send `/start`. The first chat to do this becomes the recipient. `/give` sends the image immediately, outside the daily schedule.
 
 Keep the computer awake, connected to the internet, and the program running for daily delivery. The recipient is saved locally in `recipient.json` and is not committed to Git.
 
@@ -19,6 +19,6 @@ Keep the computer awake, connected to the internet, and the program running for 
 2. Create a Railway service from the repository. Railway can start this Python project with `python main.py`.
 3. In the service's Variables, add `TELEGRAM_BOT_TOKEN` with the token from BotFather and `DATA_DIR=/data`.
 4. In the service's Volumes settings, add a volume mounted at `/data`. This keeps the first `/start` recipient registered across redeploys.
-5. Deploy, open the service logs, and message the bot with `/start`. Use `/send` to trigger a manual delivery.
+5. Deploy, open the service logs, and message the bot with `/start`. Use `/give` to trigger a manual delivery outside the schedule.
 
 The `template.jpg` file is included in the deployment. Do not set this service as a Railway Cron Job: it needs to stay running to receive `/start` and deliver scheduled messages.

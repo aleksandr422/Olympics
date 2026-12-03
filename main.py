@@ -67,7 +67,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     elif current == chat_id:
         await update.effective_message.reply_text(
-            "Вы уже получаете ежедневную картинку в 09:00 по Тбилиси. Команда /send отправит тестовую картинку."
+            "Вы уже получаете ежедневную картинку в 09:00 по Тбилиси. Команда /give отправит картинку сразу."
         )
     else:
         await update.effective_message.reply_text("Получатель уже зарегистрирован.")
@@ -105,6 +105,7 @@ def main():
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("send", send_test))
+    app.add_handler(CommandHandler("give", send_test))
     app.job_queue.run_daily(send_daily, time=time(hour=9, minute=0, tzinfo=TZ), name="daily-image")
     log.info("Bot running; daily send is scheduled for 09:00 Asia/Tbilisi")
     app.run_polling()
