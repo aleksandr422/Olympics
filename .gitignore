@@ -2,5 +2,6 @@
 .venv/
 __pycache__/
 recipient.json
+subscribers.json
 daily-image.jpg
 commands.jsonl

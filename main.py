@@ -9,12 +9,14 @@ from zoneinfo import ZoneInfo
 
 from PIL import Image, ImageDraw, ImageFont
 from telegram import BotCommand, BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import Forbidden, TelegramError
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("DATA_DIR", str(ROOT)))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 STATE_FILE = DATA_DIR / "recipient.json"
+SUBSCRIBERS_FILE = DATA_DIR / "subscribers.json"
 TEMPLATE_FILE = ROOT / "template.jpg"
 COMMAND_LOG = DATA_DIR / "commands.jsonl"
 TZ = ZoneInfo("Asia/Tbilisi")
@@ -24,15 +26,38 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
 
-def get_recipient() -> int | None:
+def get_recipients() -> list[int]:
     try:
-        return int(json.loads(STATE_FILE.read_text(encoding="utf-8"))["chat_id"])
+        subscribers = json.loads(SUBSCRIBERS_FILE.read_text(encoding="utf-8"))
+        return list(dict.fromkeys(int(chat_id) for chat_id in subscribers))
     except FileNotFoundError:
-        return None
+        try:
+            legacy_recipient = int(json.loads(STATE_FILE.read_text(encoding="utf-8"))["chat_id"])
+            return [legacy_recipient]
+        except FileNotFoundError:
+            return []
 
 
-def set_recipient(chat_id: int) -> None:
-    STATE_FILE.write_text(json.dumps({"chat_id": chat_id}), encoding="utf-8")
+def save_recipients(chat_ids: list[int]) -> None:
+    SUBSCRIBERS_FILE.write_text(json.dumps(list(dict.fromkeys(chat_ids))), encoding="utf-8")
+
+
+def add_recipient(chat_id: int) -> bool:
+    recipients = get_recipients()
+    if chat_id in recipients:
+        return False
+    recipients.append(chat_id)
+    save_recipients(recipients)
+    return True
+
+
+def remove_recipient(chat_id: int) -> bool:
+    recipients = get_recipients()
+    if chat_id not in recipients:
+        return False
+    recipients.remove(chat_id)
+    save_recipients(recipients)
+    return True
 
 
 def record_command(update: Update, command: str, selected_date: str | None = None) -> None:
@@ -102,35 +127,44 @@ def make_image(for_date):
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     record_command(update, "/start")
     chat_id = update.effective_chat.id
-    current = get_recipient()
-    if current is None:
-        set_recipient(chat_id)
+    added = add_recipient(chat_id)
+    if added:
         await update.effective_message.reply_text(
-            "Готово! Вы зарегистрированы получателем ежедневной картинки в 09:00 по Тбилиси. /give доступна всем и открывает календарь."
-        )
-    elif current == chat_id:
-        await update.effective_message.reply_text(
-            "Вы получаете ежедневную картинку в 09:00 по Тбилиси. Через /give можно запросить картинку на выбранную дату."
+            "Готово! Вы подписались на ежедневные картинки в 09:00 по Тбилиси. /give доступна всем: выберите дату и получите картинку сразу. Чтобы отписаться, отправьте /stop."
         )
     else:
-        await update.effective_message.reply_text("Ежедневный получатель уже выбран. Команда /give доступна всем.")
+        await update.effective_message.reply_text(
+            "Вы уже подписаны на ежедневные картинки в 09:00 по Тбилиси. /give позволяет выбрать дату, /stop — отписаться."
+        )
+
+
+async def stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    record_command(update, "/stop")
+    if remove_recipient(update.effective_chat.id):
+        await update.effective_message.reply_text("Вы отписались от ежедневной рассылки. /give по-прежнему доступна.")
+    else:
+        await update.effective_message.reply_text("Вы не подписаны на ежедневную рассылку.")
 
 
 async def send_daily(context: ContextTypes.DEFAULT_TYPE):
-    chat_id = get_recipient()
-    if chat_id is None:
-        log.info("No recipient has sent /start yet; skipping scheduled send")
+    chat_ids = get_recipients()
+    if not chat_ids:
+        log.info("No subscribers yet; skipping scheduled send")
         return
     tomorrow = datetime.now(TZ).date() + timedelta(days=1)
-    try:
-        await context.bot.send_photo(
-            chat_id=chat_id,
-            photo=BufferedInputFile(make_image(tomorrow), filename=f"image-{tomorrow.isoformat()}.jpg"),
-        )
-        log.info("Sent image for %s", tomorrow.isoformat())
-    except Exception:
-        log.exception("Daily image send failed")
-        raise
+    image = make_image(tomorrow)
+    for chat_id in chat_ids:
+        try:
+            await context.bot.send_photo(
+                chat_id=chat_id,
+                photo=BufferedInputFile(image, filename=f"image-{tomorrow.isoformat()}.jpg"),
+            )
+            log.info("Sent daily image for %s", tomorrow.isoformat())
+        except Forbidden:
+            log.info("Removing blocked subscriber %s", chat_id)
+            remove_recipient(chat_id)
+        except TelegramError:
+            log.exception("Daily image send failed for a subscriber")
 
 
 async def give(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -173,6 +207,7 @@ async def setup_commands(application: Application):
     await application.bot.set_my_commands([
         BotCommand("start", "Запустить бота"),
         BotCommand("give", "Выбрать дату и получить картинку"),
+        BotCommand("stop", "Отключить ежедневную рассылку"),
     ])
 
 
@@ -184,6 +219,7 @@ def main():
         raise SystemExit(f"Template image not found: {TEMPLATE_FILE}")
     app = Application.builder().token(token).post_init(setup_commands).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("stop", stop))
     app.add_handler(CommandHandler("give", give))
     app.add_handler(CallbackQueryHandler(give_calendar_callback, pattern=r"^give:"))
     app.job_queue.run_daily(send_daily, time=time(hour=9, minute=0, tzinfo=TZ), name="daily-image")
