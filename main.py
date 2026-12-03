@@ -16,6 +16,8 @@ STATE_FILE = DATA_DIR / "recipient.json"
 TEMPLATE_FILE = ROOT / "template.jpg"
 TZ = ZoneInfo("Asia/Tbilisi")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+# Telegram Bot API URLs include the bot token, so suppress HTTP request logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
 
