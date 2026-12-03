@@ -20,6 +20,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 STATE_FILE = DATA_DIR / "state.json"
 COMMAND_LOG = DATA_DIR / "commands.jsonl"
 TEMPLATE_FILE = ROOT / "template.jpg"
+FONT_FILE = ROOT / "assets" / "Arimo[wght].ttf"
 TZ = ZoneInfo("Asia/Tbilisi")
 TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]+")
 MONTHS_RU = (
@@ -146,8 +147,13 @@ def make_image(for_date: date) -> bytes:
         image = source.convert("RGB")
     draw = ImageDraw.Draw(image)
     draw.rectangle((25, 559, 350, 601), fill="white")
-    # Pillow's built-in font works in Railway's minimal Linux image without OS fonts.
-    font = ImageFont.load_default(size=30)
+    # Bundle an Arial-compatible font so the output looks the same on Railway and Windows.
+    try:
+        font = ImageFont.truetype(str(FONT_FILE), 30)
+        font.set_variation_by_name("Regular")
+    except (OSError, ValueError):
+        log.warning("Bundled Arimo font unavailable; using Pillow's built-in font")
+        font = ImageFont.load_default(size=30)
     label = f"{for_date.day} {for_date.strftime('%B')}, 12:00"
     draw.text((30, 562), label, font=font, fill=(31, 100, 203))
     output = io.BytesIO()
