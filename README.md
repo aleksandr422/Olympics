@@ -1,24 +1,30 @@
-# Local daily Telegram image bot
+# Telegram daily image bot
 
-This bot keeps the supplied screenshot as a template, replaces only the blue date line, and sends it daily at 09:00 Tbilisi time to everyone subscribed with `/start`. Any user can send `/give`, choose a date from the calendar, and receive a copy for that date. `/stop` removes a user from the daily mailing list. It uses no image-generation API or ChatGPT OAuth: the requested operation is a fixed date replacement, which can be done locally without rewriting the rest of the screenshot.
+The bot edits the date line in `template.jpg` and sends the resulting image. It does not use ChatGPT OAuth or an AI image API.
 
-## Run on Windows
+## Commands
+
+- `/start` subscribes this chat to the daily image, sent at 09:00 Tbilisi time.
+- `/stop` removes this chat from the daily mailing list.
+- `/give` opens a calendar. Choose a day to receive an image immediately with that date.
+
+Every private chat can subscribe independently. The bot saves its subscriber list, polling position, last daily-send date, and command history in `DATA_DIR`. Command history is JSONL in `commands.jsonl` and records UTC time, Telegram user ID, command, and selected date.
+
+## Run locally on Windows
 
 1. Install Python 3.11 or newer.
-2. Open PowerShell in this folder and run `py -m venv .venv`, then `\.venv\Scripts\Activate.ps1`.
+2. In PowerShell, run `py -m venv .venv`, then `.\.venv\Scripts\Activate.ps1`.
 3. Run `python -m pip install -r requirements.txt`.
-4. Copy `.env.example` to `.env` and put the BotFather token in `TELEGRAM_BOT_TOKEN`.
-5. Run `python -m dotenv run -- python main.py`.
-6. Start a chat with your bot and send `/start` to subscribe to daily delivery. Every user who starts the bot is included. `/stop` unsubscribes; any user can send `/give` to pick a date and receive an image right away.
+4. Copy `.env.example` to `.env` and set `TELEGRAM_BOT_TOKEN` to the token from BotFather.
+5. Run `python main.py` and leave it running.
+6. Open the bot in Telegram and send `/start`.
 
-Keep the computer awake, connected to the internet, and the program running for daily delivery. Subscribed chats are saved locally in `subscribers.json`; command and date-selection events are appended to `commands.jsonl`. These files are not committed to Git. Existing `recipient.json` data is imported automatically if present.
+## Run on Railway
 
-## Deploy to Railway
+1. Deploy the `main` branch of this repository as a Python service. Start command: `python main.py`.
+2. Add Railway variables `TELEGRAM_BOT_TOKEN` and `DATA_DIR=/data`.
+3. Attach a Volume mounted at `/data` so subscriptions and command history survive redeploys.
+4. Keep the service running with exactly one replica. Do not configure a Railway Cron job; scheduling is handled by the running process.
+5. After deployment, each user sends `/start` to subscribe. `/give` works for any user who has opened the bot.
 
-1. Put this folder in a private GitHub repository, or install the Railway CLI and deploy this folder with `railway init` followed by `railway up`.
-2. Create a Railway service from the repository. Railway can start this Python project with `python main.py`.
-3. In the service's Variables, add `TELEGRAM_BOT_TOKEN` with the token from BotFather and `DATA_DIR=/data`.
-4. In the service's Volumes settings, add a volume mounted at `/data`. This keeps the subscriber list and command history across redeploys.
-5. Deploy, open the service logs, and message the bot with `/start` to subscribe. Any user can use `/give` to select a date and receive an image, or `/stop` to unsubscribe. Usage history is saved at `/data/commands.jsonl`.
-
-The `template.jpg` file is included in the deployment. Do not set this service as a Railway Cron Job: it needs to stay running to receive `/start` and deliver scheduled messages.
+The previous `recipient.json` or `subscribers.json` is migrated automatically on the first run. Existing `/data/commands.jsonl` is preserved.
